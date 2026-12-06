@@ -460,28 +460,31 @@ function layoutNamedPointLabels() {
         var offsets = getNamedPointLabelOffsets(base.width, base.height, markerItems.length);
         var best = null;
         var bestScore = Infinity;
+        var minLeft = containerBounds.left + margin;
+        var maxLeft = Math.max(minLeft, containerBounds.right - margin - base.width);
+        var minTop = containerBounds.top + margin;
+        var maxTop = Math.max(minTop, containerBounds.bottom - margin - base.height);
 
         for (var offsetIndex = 0; offsetIndex < offsets.length; offsetIndex += 1) {
             var offset = offsets[offsetIndex];
+            var candidateLeft = Math.min(maxLeft, Math.max(minLeft, base.left + offset[0]));
+            var candidateTop = Math.min(maxTop, Math.max(minTop, base.top + offset[1]));
+            var adjustedOffset = [candidateLeft - base.left, candidateTop - base.top];
             var candidate = {
-                left: base.left + offset[0],
-                right: base.right + offset[0],
-                top: base.top + offset[1],
-                bottom: base.bottom + offset[1]
+                left: candidateLeft,
+                right: candidateLeft + base.width,
+                top: candidateTop,
+                bottom: candidateTop + base.height
             };
-            var overflow = Math.max(0, containerBounds.left + margin - candidate.left) +
-                Math.max(0, candidate.right - containerBounds.right + margin) +
-                Math.max(0, containerBounds.top + margin - candidate.top) +
-                Math.max(0, candidate.bottom - containerBounds.bottom + margin);
             var overlaps = placedLabels.concat(fixedBounds).filter(function (bounds) {
                 return labelRectsOverlap(candidate, bounds, 4);
             }).length;
-            var score = overflow * 1000000000 + overlaps * 1000000 +
-                (offset[0] * offset[0] + offset[1] * offset[1]) / 100000;
+            var score = overlaps * 1000000 +
+                (adjustedOffset[0] * adjustedOffset[0] + adjustedOffset[1] * adjustedOffset[1]) / 100000;
 
             if (score < bestScore) {
                 bestScore = score;
-                best = { rect: candidate, offset: offset };
+                best = { rect: candidate, offset: adjustedOffset };
             }
             if (score === 0) break;
         }
@@ -757,13 +760,13 @@ function sync3DRegionLabels() {
             label.setLngLat(coordinates);
             if (isNamedPoint) label.setDraggable(isMapAdmin);
             if (isNamedPoint) {
-                label.getElement().replaceChildren(
-                    createNamedPointContent(
-                        properties.name,
-                        'map3d-named-point',
-                        properties.pointColor
-                    )
+                var markerElement = label.getElement();
+                markerElement.style.setProperty(
+                    '--named-point-color',
+                    normalizeNamedPointColor(properties.pointColor)
                 );
+                var pointLabel = markerElement.querySelector('.named-point-text');
+                if (pointLabel) pointLabel.textContent = properties.name;
             } else {
                 label.getElement().textContent = properties.name;
             }
@@ -2441,6 +2444,15 @@ function getRegionSubtreeIds(rootRegionId) {
 
 function getSelectedBoundaryPrintRoot() {
     var root = selectedRegionLayer;
+    if (root && root.kind === 'named-point') {
+        root = findRegionForNamedPoint(root);
+    }
+    if (!root && selectedLabelLayer && selectedLabelLayer.kind === 'named-point') {
+        root = findRegionForNamedPoint(selectedLabelLayer);
+    }
+    if (!root && regionFilter.value) {
+        root = getSelectedRegionLayer(regionFilter.value);
+    }
     if (!root || root.kind === 'named-point') return null;
 
     while (root.parentRegionId) {
@@ -2564,11 +2576,11 @@ function createBoundaryPrintDocument(root) {
         '#map{position:absolute;inset:0}.map-loading{position:absolute;z-index:2;inset:0;display:grid;' +
         'place-items:center;padding:8mm;background:#fffE;color:#334155;text-align:center;font-size:13pt}' +
         '.map-loading.hidden{display:none}.report-footer{flex:0 0 auto;display:flex;justify-content:space-between;' +
-        'gap:8mm;font-size:8pt;color:#334155}.print-point-marker{position:relative;width:1px;height:1px;' +
+        'gap:8mm;font-size:8pt;color:#334155}.print-point-marker{position:absolute;width:1px;height:1px;' +
         'pointer-events:none}.print-point-symbol{position:absolute;left:0;top:0;z-index:2;width:11px;height:11px;' +
         'border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 1px 3px #0009}' +
         '.print-point-leader{position:absolute;left:0;top:0;z-index:1;height:1.2px;transform-origin:0 50%;opacity:.9}' +
-        '.print-point-label{position:absolute;left:0;top:0;z-index:3;display:block;max-width:180px;' +
+        '.print-point-label{position:absolute;left:0;top:0;z-index:3;display:block;width:max-content;max-width:180px;' +
         'padding:2px 5px;border:1px solid #64748b;border-radius:4px;background:rgba(255,255,255,.96);' +
         'color:#17212b;font:600 11px/1.25 "Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;' +
         'direction:rtl;unicode-bidi:plaintext;text-align:center;white-space:normal;overflow-wrap:anywhere;' +
@@ -2845,6 +2857,7 @@ function setSelectedLabelLayer(layer) {
         namedPointColorInput.value = normalizeNamedPointColor(layer.pointColor);
     }
     sync3DRegionLabels();
+    updatePrintBoundaryButton();
 }
 
 function enableRegionSelection(layer) {

@@ -1058,7 +1058,6 @@ body, html {
 
 .named-point-content,
 .map3d-named-point {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 3px;
@@ -1069,6 +1068,7 @@ body, html {
 }
 
 .named-point-content {
+    position: relative;
     transform: translate(-50%, -100%) scale(var(--map-label-scale, 1));
     transform-origin: bottom center;
 }
@@ -1199,6 +1199,7 @@ body, html {
 }
 
 .map3d-named-point {
+    position: absolute;
     transform: scale(var(--map-label-scale, 1));
     transform-origin: bottom center;
 }
