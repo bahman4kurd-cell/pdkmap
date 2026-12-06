@@ -1312,6 +1312,24 @@ satelliteModeButton.addEventListener('click', function () {
 });
 globeOverviewButton.addEventListener('click', returnToGlobe);
 
+function bindPanelCollapse(panelId, toggleId, panelName) {
+    var panel = document.getElementById(panelId);
+    var toggle = document.getElementById(toggleId);
+
+    toggle.addEventListener('click', function () {
+        var isCollapsed = panel.classList.toggle('is-collapsed');
+        var action = isCollapsed ? 'بکەرەوە' : 'بشارەوە';
+        var label = panelName + ' ' + action;
+        toggle.setAttribute('aria-expanded', String(!isCollapsed));
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+        toggle.textContent = isCollapsed ? '+' : '−';
+    });
+}
+
+bindPanelCollapse('stylePanel', 'stylePanelCollapseToggle', 'پانێڵی کۆنترۆڵ');
+bindPanelCollapse('boundaryStatsPanel', 'boundaryStatsPanelCollapseToggle', 'پانێڵی ئامار');
+
 function addRegionFilterOption(regionName) {
     var canonicalName = normalizeRegionName(regionName);
     if (!canonicalName) return;

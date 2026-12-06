@@ -15,11 +15,14 @@
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css" />
     
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=map-panels-glass-compact-v2" />
+    <link rel="stylesheet" href="style.css?v=collapsible-panels-v1" />
 </head>
 <body class="digital-map-theme">
 
-    <div class="style-panel" aria-label="کۆنترۆڵی نەخشە">
+    <div id="stylePanel" class="style-panel" aria-label="کۆنترۆڵی نەخشە">
+        <button type="button" id="stylePanelCollapseToggle" class="panel-collapse-toggle"
+            aria-controls="stylePanel" aria-expanded="true" aria-label="پانێڵی کۆنترۆڵ بشارەوە"
+            title="پانێڵی کۆنترۆڵ بشارەوە">−</button>
         <header class="panel-header">
             <div class="panel-title">
                 <span>کۆنترۆڵی سیستەم</span>
@@ -135,6 +138,9 @@
     </div>
 
     <aside id="boundaryStatsPanel" class="boundary-stats-panel" aria-labelledby="boundaryStatsTitle">
+        <button type="button" id="boundaryStatsPanelCollapseToggle" class="panel-collapse-toggle"
+            aria-controls="boundaryStatsPanel" aria-expanded="true" aria-label="پانێڵی ئامار بشارەوە"
+            title="پانێڵی ئامار بشارەوە">−</button>
         <h2 id="boundaryStatsTitle">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 16v-4m4 4V8m4 8v-6m4 6V4"/></svg>
             ئاماری سنوور
@@ -295,6 +301,6 @@
     <script src="supabase-config.js?v=project-ref-xauuquctqpiixloxfzzp"></script>
     
     <!-- Custom JS -->
-    <script src="main.js?v=map-realtime-live-sync-v1"></script>
+    <script src="main.js?v=collapsible-panels-v1"></script>
 </body>
 </html>

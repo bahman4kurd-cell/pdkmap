@@ -2012,3 +2012,61 @@ body, html {
         padding: 9px;
     }
 }
+
+.style-panel .panel-header {
+    padding-left: 42px;
+}
+
+.boundary-stats-panel > h2 {
+    padding-left: 42px;
+}
+
+.style-panel > .panel-collapse-toggle,
+.boundary-stats-panel > .panel-collapse-toggle {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
+    display: grid;
+    width: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(94, 224, 245, 0.55);
+    border-radius: 9px;
+    background: #0b3148;
+    color: #effbff;
+    font-size: 20px;
+    line-height: 1;
+}
+
+.style-panel > .panel-collapse-toggle:focus-visible,
+.boundary-stats-panel > .panel-collapse-toggle:focus-visible {
+    outline: 2px solid #67e8f9;
+    outline-offset: 2px;
+}
+
+#stylePanel.is-collapsed,
+#boundaryStatsPanel.is-collapsed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    padding: 4px;
+    overflow: hidden;
+}
+
+#stylePanel.is-collapsed > :not(.panel-collapse-toggle),
+#boundaryStatsPanel.is-collapsed > :not(.panel-collapse-toggle) {
+    display: none;
+}
+
+#stylePanel.is-collapsed > .panel-collapse-toggle,
+#boundaryStatsPanel.is-collapsed > .panel-collapse-toggle {
+    position: static;
+    flex: 0 0 34px;
+}
