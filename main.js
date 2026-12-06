@@ -2564,7 +2564,15 @@ function createBoundaryPrintDocument(root) {
         '#map{position:absolute;inset:0}.map-loading{position:absolute;z-index:2;inset:0;display:grid;' +
         'place-items:center;padding:8mm;background:#fffE;color:#334155;text-align:center;font-size:13pt}' +
         '.map-loading.hidden{display:none}.report-footer{flex:0 0 auto;display:flex;justify-content:space-between;' +
-        'gap:8mm;font-size:8pt;color:#334155}' +
+        'gap:8mm;font-size:8pt;color:#334155}.print-point-marker{position:relative;width:1px;height:1px;' +
+        'pointer-events:none}.print-point-symbol{position:absolute;left:0;top:0;z-index:2;width:11px;height:11px;' +
+        'border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 1px 3px #0009}' +
+        '.print-point-leader{position:absolute;left:0;top:0;z-index:1;height:1.2px;transform-origin:0 50%;opacity:.9}' +
+        '.print-point-label{position:absolute;left:0;top:0;z-index:3;display:block;max-width:180px;' +
+        'padding:2px 5px;border:1px solid #64748b;border-radius:4px;background:rgba(255,255,255,.96);' +
+        'color:#17212b;font:600 11px/1.25 "Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;' +
+        'direction:rtl;unicode-bidi:plaintext;text-align:center;white-space:normal;overflow-wrap:anywhere;' +
+        'box-shadow:0 1px 3px #0003}' +
         '.maplibregl-ctrl-attrib{font-size:8px!important}' +
         '@media print{html,body{width:var(--page-width);height:var(--page-height);background:#fff;' +
         'overflow:hidden}.toolbar{display:none!important}.preview-viewport{overflow:visible;padding:0}' +
@@ -2596,8 +2604,39 @@ function createBoundaryPrintDocument(root) {
         'var preset=document.getElementById("paperPreset");var custom=document.getElementById("customSize");' +
         'var widthInput=document.getElementById("paperWidth");var heightInput=document.getElementById("paperHeight");' +
         'function setStatus(message,isError){status.textContent=message;status.style.color=isError?"#ffb4a9":"#c5e8f4";}' +
+        'var printPointMarkers=[];' +
+        'function pointLabelsOverlap(first,second,gap){return first.left<second.right+gap&&first.right+gap>second.left&&' +
+        'first.top<second.bottom+gap&&first.bottom+gap>second.top;}' +
+        'function getPointLabelOffsets(width,height,count){var stepX=width+12;var stepY=height+8;var offsets=[[0,0]];' +
+        'var rings=Math.max(2,Math.ceil(Math.sqrt(count))+5);for(var ring=1;ring<=rings;ring+=1){' +
+        'for(var xStep=-ring;xStep<=ring;xStep+=1){offsets.push([xStep*stepX,-ring*stepY]);' +
+        'offsets.push([xStep*stepX,ring*stepY]);}for(var yStep=-ring+1;yStep<ring;yStep+=1){' +
+        'offsets.push([-ring*stepX,yStep*stepY]);offsets.push([ring*stepX,yStep*stepY]);}}return offsets;}' +
+        'function layoutPointLabels(){if(!map||!printPointMarkers.length)return;var mapContainer=map.getContainer();' +
+        'var containerBounds=mapContainer.getBoundingClientRect();if(!containerBounds.width||!containerBounds.height)return;' +
+        'var items=printPointMarkers.map(function(item){item.label.style.left="0px";item.label.style.top="0px";' +
+        'var projected=map.project(item.coordinates);var labelBounds=item.label.getBoundingClientRect();' +
+        'return{item:item,anchorX:containerBounds.left+projected.x,anchorY:containerBounds.top+projected.y,' +
+        'width:labelBounds.width,height:labelBounds.height,symbolBounds:item.symbol.getBoundingClientRect()};});' +
+        'items.sort(function(first,second){return first.anchorY-second.anchorY||first.anchorX-second.anchorX||' +
+        'first.item.name.localeCompare(second.item.name);});var fixedBounds=items.map(function(item){return item.symbolBounds;});' +
+        'var placedLabels=[];items.forEach(function(item){var offsets=getPointLabelOffsets(item.width,item.height,items.length);' +
+        'var best=null;var bestScore=Infinity;for(var i=0;i<offsets.length;i+=1){var offset=offsets[i];' +
+        'var candidate={left:item.anchorX+offset[0],right:item.anchorX+offset[0]+item.width,' +
+        'top:item.anchorY+offset[1],bottom:item.anchorY+offset[1]+item.height};' +
+        'var overflow=Math.max(0,containerBounds.left+4-candidate.left)+Math.max(0,candidate.right-containerBounds.right+4)+' +
+        'Math.max(0,containerBounds.top+4-candidate.top)+Math.max(0,candidate.bottom-containerBounds.bottom+4);' +
+        'var overlaps=placedLabels.concat(fixedBounds).filter(function(bounds){return pointLabelsOverlap(candidate,bounds,4);}).length;' +
+        'var score=overflow*1000000000+overlaps*1000000+(offset[0]*offset[0]+offset[1]*offset[1])/100000;' +
+        'if(score<bestScore){bestScore=score;best={rect:candidate,offset:offset};}if(score===0)break;}' +
+        'if(!best)return;item.item.label.style.left=best.offset[0]+"px";item.item.label.style.top=best.offset[1]+"px";' +
+        'var edgeX=Math.max(best.rect.left,Math.min(item.anchorX,best.rect.right));' +
+        'var edgeY=Math.max(best.rect.top,Math.min(item.anchorY,best.rect.bottom));' +
+        'var dx=edgeX-item.anchorX;var dy=edgeY-item.anchorY;var lineLength=Math.max(0,Math.hypot(dx,dy)-6);' +
+        'item.item.leader.style.width=lineLength+"px";item.item.leader.style.transform="rotate("+Math.atan2(dy,dx)+"rad)";' +
+        'placedLabels.push(best.rect);});}' +
         'function setReady(){Promise.all([document.fonts.ready,rtlPluginReady]).then(function(){' +
-        'mapReady=true;printButton.disabled=false;loading.classList.add("hidden");' +
+        'layoutPointLabels();mapReady=true;printButton.disabled=false;loading.classList.add("hidden");' +
         'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);' +
         '}).catch(function(error){console.error("فونتی کوردی بۆ PDF ئامادە نەبوو:",error);' +
         'mapError=true;printButton.disabled=true;setStatus("فونت یان شێوەکردنی نووسینی کوردی بارنەبوو.",true);' +
@@ -2648,13 +2687,16 @@ function createBoundaryPrintDocument(root) {
         '"text-field":["get","name"],"text-font":["Noto Sans Regular"],"text-size":15,' +
         '"text-anchor":"center","text-allow-overlap":true,"text-ignore-placement":true},paint:{' +
         '"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});' +
-        'map.addSource("print-named-points",{type:"geojson",data:{type:"FeatureCollection",features:data.points}});' +
-        'map.addLayer({id:"print-point-symbols",type:"circle",source:"print-named-points",paint:{' +
-        '"circle-radius":5,"circle-color":["get","color"],"circle-stroke-color":"#fff","circle-stroke-width":1.8}});' +
-        'map.addLayer({id:"print-point-labels",type:"symbol",source:"print-named-points",layout:{' +
-        '"text-field":["get","name"],"text-font":["Noto Sans Regular"],"text-size":13,' +
-        '"text-anchor":"top","text-offset":[0,0.8],"text-allow-overlap":true,"text-ignore-placement":true,' +
-        '"text-padding":2},paint:{"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});' +
+        'data.points.forEach(function(feature){var markerElement=document.createElement("div");' +
+        'markerElement.className="print-point-marker";var leader=document.createElement("span");' +
+        'leader.className="print-point-leader";leader.style.backgroundColor=feature.properties.color;' +
+        'var label=document.createElement("span");label.className="print-point-label";' +
+        'label.textContent=feature.properties.name;label.style.borderColor=feature.properties.color;' +
+        'var symbol=document.createElement("span");symbol.className="print-point-symbol";' +
+        'symbol.style.backgroundColor=feature.properties.color;markerElement.append(leader,label,symbol);' +
+        'printPointMarkers.push({coordinates:feature.geometry.coordinates,name:feature.properties.name,' +
+        'leader:leader,label:label,symbol:symbol});' +
+        'new maplibregl.Marker({element:markerElement,anchor:"center"}).setLngLat(feature.geometry.coordinates).addTo(map);});' +
         'if(map.getSource("openmaptiles")){map.addLayer({id:"print-school-labels",type:"symbol",' +
         'source:"openmaptiles","source-layer":"poi",minzoom:11,filter:["all",["==",["get","class"],"school"],' +
         '["match",["geometry-type"],["Point","MultiPoint"],true,false],["any",["has","name"],' +
@@ -2665,6 +2707,7 @@ function createBoundaryPrintDocument(root) {
         '"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});}' +
         '["highway-name-minor","highway-name-path"].forEach(function(id){if(map.getLayer(id)){' +
         'map.setLayerZoomRange(id,id==="highway-name-path"?11.5:11,24);}});' +
+        'map.on("resize",layoutPointLabels);map.on("moveend",layoutPointLabels);map.on("zoomend",layoutPointLabels);' +
         'map.fitBounds(data.bounds,{padding:48,maxZoom:17,duration:0});' +
         'map.once("idle",setReady);' +
         '});' +
