@@ -2542,8 +2542,11 @@ function createBoundaryPrintDocument(root) {
         '<meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<title>' + escapePrintHtml(heading) + '</title>' +
         '<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css">' +
+        '<link rel="preconnect" href="https://fonts.googleapis.com">' +
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
+        '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap">' +
         '<style id="paperRule">@page{size:297mm 210mm;margin:0}</style><style>' +
-        '*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:"Segoe UI",Tahoma,Arial,sans-serif}' +
+        '*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif}' +
         'body{color:#17212b;background:#e8eef3}.toolbar{position:sticky;top:0;z-index:10;display:flex;' +
         'align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#102b3b;color:#fff;' +
         'box-shadow:0 2px 8px #0003}.toolbar label{display:flex;align-items:center;gap:6px;font-size:13px}' +
@@ -2593,6 +2596,12 @@ function createBoundaryPrintDocument(root) {
         'var preset=document.getElementById("paperPreset");var custom=document.getElementById("customSize");' +
         'var widthInput=document.getElementById("paperWidth");var heightInput=document.getElementById("paperHeight");' +
         'function setStatus(message,isError){status.textContent=message;status.style.color=isError?"#ffb4a9":"#c5e8f4";}' +
+        'function setReady(){Promise.all([document.fonts.ready,rtlPluginReady]).then(function(){' +
+        'mapReady=true;printButton.disabled=false;loading.classList.add("hidden");' +
+        'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);' +
+        '}).catch(function(error){console.error("فونتی کوردی بۆ PDF ئامادە نەبوو:",error);' +
+        'mapError=true;printButton.disabled=true;setStatus("فونت یان شێوەکردنی نووسینی کوردی بارنەبوو.",true);' +
+        'loading.textContent="نووسینی کوردی ئامادە نەبوو؛ پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.";});}' +
         'function applyPaperSize(width,height){' +
         'if(!Number.isFinite(width)||!Number.isFinite(height)||width<50||height<50||width>2000||height>2000){' +
         'printButton.disabled=true;setStatus("قەبارەی کاغەز دەبێت لە ٥٠ تا ٢٠٠٠ ملم بێت.",true);return;}' +
@@ -2603,8 +2612,7 @@ function createBoundaryPrintDocument(root) {
         'map.setPixelRatio(Math.max(1,Math.min(4,14000/maxCssPixels)));' +
         'map.resize();map.fitBounds(data.bounds,{padding:48,maxZoom:17,duration:0});' +
         'mapReady=false;printButton.disabled=true;setStatus("قەبارە نوێ کرا؛ چاوەڕێی تەواوبوونی نەخشە...",false);' +
-        'map.once("idle",function(){mapReady=true;printButton.disabled=false;' +
-        'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);});}' +
+        'map.once("idle",setReady);}' +
         '}' +
         'preset.addEventListener("change",function(){var values=preset.value.split(",");' +
         'var isCustom=preset.value==="custom";custom.classList.toggle("visible",isCustom);' +
@@ -2615,6 +2623,9 @@ function createBoundaryPrintDocument(root) {
         'printButton.addEventListener("click",function(){if(mapReady){window.focus();window.print();}});' +
         'if(!window.maplibregl){setStatus("کتێبخانەی نەخشە بارنەبوو؛ پەیوەندی ئینتەرنێت بپشکنە.",true);' +
         'loading.textContent="نەخشە بارنەبوو. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.";return;}' +
+        'var rtlPluginReady=window.maplibregl.setRTLTextPlugin(' +
+        '"https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",false);' +
+        'rtlPluginReady.catch(function(error){console.error("RTL text plugin بارنەبوو:",error);});' +
         'var maxCssPixels=297*96/25.4;var pixelRatio=Math.max(1,Math.min(4,14000/maxCssPixels));' +
         'try{map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",' +
         'bounds:data.bounds,maxZoom:17,padding:48,projection:"mercator",attributionControl:true,' +
@@ -2655,8 +2666,7 @@ function createBoundaryPrintDocument(root) {
         '["highway-name-minor","highway-name-path"].forEach(function(id){if(map.getLayer(id)){' +
         'map.setLayerZoomRange(id,id==="highway-name-path"?11.5:11,24);}});' +
         'map.fitBounds(data.bounds,{padding:48,maxZoom:17,duration:0});' +
-        'map.once("idle",function(){mapReady=true;printButton.disabled=false;loading.classList.add("hidden");' +
-        'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);});' +
+        'map.once("idle",setReady);' +
         '});' +
         '})();</script></body></html>';
 }
