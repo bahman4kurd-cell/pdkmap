@@ -67,6 +67,8 @@ map.on('move zoom resize', function () {
     syncMapLabelScale(map.getZoom(), map.getContainer());
 });
 syncMapLabelScale(map.getZoom(), map.getContainer());
+map.on('moveend zoomend resize', scheduleNamedPointLabelLayout);
+window.addEventListener('resize', scheduleNamedPointLabelLayout);
 
 var outsideMaskPane = map.createPane('outsideMapMask');
 outsideMaskPane.style.zIndex = 680;
@@ -109,6 +111,7 @@ L.rectangle([[mapSouth, mapEast], [mapNorth, 180]], maskStyle).addTo(map);
 // ٣. دروستکردنی چینێک بۆ هەڵگرتنی ئەو سنوورانەی کە بە دەست دەیانکشێریت
 var drawnItems = new L.FeatureGroup();
 map.addLayer(drawnItems);
+drawnItems.on('layeradd layerremove', scheduleNamedPointLabelLayout);
 
 var storageStatus = document.getElementById('storageStatus');
 var accessStatus = document.getElementById('accessStatus');
@@ -236,6 +239,7 @@ var pendingBranchFocus = false;
 var pendingBranchFocusDuration = null;
 var branchFocusIdleListener = null;
 var map3DRegionLabels = new Map();
+var namedPointLabelLayoutFrame = 0;
 var map3DSelectionOutline = null;
 var map3DSelectionFillPath = null;
 var map3DSelectionOutlinePath = null;
@@ -324,6 +328,10 @@ function createNamedPointContent(name, className, color) {
     content.dir = 'rtl';
     content.style.setProperty('--named-point-color', normalizeNamedPointColor(color));
 
+    var leader = document.createElement('span');
+    leader.className = 'named-point-leader';
+    leader.setAttribute('aria-hidden', 'true');
+
     var icon = document.createElement('span');
     icon.className = 'named-point-symbol';
     icon.setAttribute('aria-hidden', 'true');
@@ -332,7 +340,7 @@ function createNamedPointContent(name, className, color) {
     var label = document.createElement('span');
     label.className = 'named-point-text';
     label.textContent = name;
-    content.append(icon, label);
+    content.append(leader, icon, label);
     return content;
 }
 
@@ -342,6 +350,191 @@ function createNamedPointIcon(name, color) {
         html: createNamedPointContent(name, 'named-point-content', color),
         iconSize: [1, 1],
         iconAnchor: [0, 0]
+    });
+}
+
+function scheduleNamedPointLabelLayout() {
+    if (namedPointLabelLayoutFrame) return;
+
+    namedPointLabelLayoutFrame = window.requestAnimationFrame(function () {
+        namedPointLabelLayoutFrame = 0;
+        layoutNamedPointLabels();
+    });
+}
+
+function labelRectsOverlap(first, second, gap) {
+    return first.left < second.right + gap &&
+        first.right + gap > second.left &&
+        first.top < second.bottom + gap &&
+        first.bottom + gap > second.top;
+}
+
+function getNamedPointLabelOffsets(width, height, count) {
+    var stepX = width + 12;
+    var stepY = height + 8;
+    var offsets = [[0, 0]];
+    var rings = Math.max(2, Math.ceil(Math.sqrt(count)) + 5);
+
+    for (var ring = 1; ring <= rings; ring += 1) {
+        for (var xStep = -ring; xStep <= ring; xStep += 1) {
+            offsets.push([xStep * stepX, -ring * stepY]);
+            offsets.push([xStep * stepX, ring * stepY]);
+        }
+        for (var yStep = -ring + 1; yStep < ring; yStep += 1) {
+            offsets.push([-ring * stepX, yStep * stepY]);
+            offsets.push([ring * stepX, yStep * stepY]);
+        }
+    }
+
+    return offsets;
+}
+
+function layoutNamedPointLabels() {
+    var mapContainer = currentMapMode === '3d' ? map3DContainer : map.getContainer();
+    var containerBounds = mapContainer.getBoundingClientRect();
+    if (!containerBounds.width || !containerBounds.height) return;
+
+    var markerItems = drawnItems.getLayers().filter(function (layer) {
+        return layer.kind === 'named-point';
+    }).map(function (layer) {
+        var markerElement;
+        if (currentMapMode === '3d') {
+            var mapMarker = map3DRegionLabels.get(String(layer._leaflet_id));
+            markerElement = mapMarker && mapMarker.getElement();
+        } else {
+            markerElement = layer.getElement();
+        }
+        if (!markerElement) return null;
+
+        var label = markerElement.querySelector('.named-point-text');
+        var symbol = markerElement.querySelector('.named-point-symbol');
+        if (!label || !symbol) return null;
+        label.style.setProperty('--named-point-label-offset-x', '0px');
+        label.style.setProperty('--named-point-label-offset-y', '0px');
+        markerElement.style.setProperty('--named-point-leader-length', '0px');
+
+        var symbolBounds = symbol.getBoundingClientRect();
+        var labelBounds = label.getBoundingClientRect();
+        if (!symbolBounds.width || !labelBounds.width) return null;
+
+        return {
+            markerElement: markerElement,
+            label: label,
+            symbolBounds: symbolBounds,
+            labelBounds: labelBounds,
+            name: layer.pointName || layer.regionName || ''
+        };
+    }).filter(function (item) {
+        return item && item.symbolBounds.right > containerBounds.left &&
+            item.symbolBounds.left < containerBounds.right &&
+            item.symbolBounds.bottom > containerBounds.top &&
+            item.symbolBounds.top < containerBounds.bottom;
+    });
+
+    if (markerItems.length < 2) return;
+
+    markerItems.sort(function (first, second) {
+        return first.symbolBounds.top - second.symbolBounds.top ||
+            first.symbolBounds.left - second.symbolBounds.left ||
+            first.name.localeCompare(second.name);
+    });
+
+    var scale = Number.parseFloat(
+        window.getComputedStyle(mapContainer).getPropertyValue('--map-label-scale')
+    ) || 1;
+    var fixedBounds = markerItems.map(function (item) {
+        return item.symbolBounds;
+    });
+    ['stylePanel', 'boundaryStatsPanel'].forEach(function (panelId) {
+        var panel = document.getElementById(panelId);
+        if (!panel || panel.hidden || panel.classList.contains('is-collapsed')) return;
+        var bounds = panel.getBoundingClientRect();
+        if (bounds.width && bounds.height) fixedBounds.push(bounds);
+    });
+    var placedLabels = [];
+    var margin = 4;
+
+    markerItems.forEach(function (item) {
+        var base = item.labelBounds;
+        var offsets = getNamedPointLabelOffsets(base.width, base.height, markerItems.length);
+        var best = null;
+        var bestScore = Infinity;
+
+        for (var offsetIndex = 0; offsetIndex < offsets.length; offsetIndex += 1) {
+            var offset = offsets[offsetIndex];
+            var candidate = {
+                left: base.left + offset[0],
+                right: base.right + offset[0],
+                top: base.top + offset[1],
+                bottom: base.bottom + offset[1]
+            };
+            var overflow = Math.max(0, containerBounds.left + margin - candidate.left) +
+                Math.max(0, candidate.right - containerBounds.right + margin) +
+                Math.max(0, containerBounds.top + margin - candidate.top) +
+                Math.max(0, candidate.bottom - containerBounds.bottom + margin);
+            var overlaps = placedLabels.concat(fixedBounds).filter(function (bounds) {
+                return labelRectsOverlap(candidate, bounds, 4);
+            }).length;
+            var score = overflow * 1000000000 + overlaps * 1000000 +
+                (offset[0] * offset[0] + offset[1] * offset[1]) / 100000;
+
+            if (score < bestScore) {
+                bestScore = score;
+                best = { rect: candidate, offset: offset };
+            }
+            if (score === 0) break;
+        }
+
+        if (!best) return;
+        item.label.style.setProperty(
+            '--named-point-label-offset-x',
+            (best.offset[0] / scale) + 'px'
+        );
+        item.label.style.setProperty(
+            '--named-point-label-offset-y',
+            (best.offset[1] / scale) + 'px'
+        );
+
+        var symbolCenterX = (item.symbolBounds.left + item.symbolBounds.right) / 2;
+        var symbolCenterY = (item.symbolBounds.top + item.symbolBounds.bottom) / 2;
+        var labelCenterX = (best.rect.left + best.rect.right) / 2;
+        var labelCenterY = (best.rect.top + best.rect.bottom) / 2;
+        var directionX = labelCenterX - symbolCenterX;
+        var directionY = labelCenterY - symbolCenterY;
+        var distance = Math.hypot(directionX, directionY);
+        if (distance > 8) {
+            var symbolEdge = Math.min(
+                (item.symbolBounds.width / 2) / Math.max(Math.abs(directionX), 0.001),
+                (item.symbolBounds.height / 2) / Math.max(Math.abs(directionY), 0.001)
+            );
+            var labelEdge = Math.min(
+                (item.labelBounds.width / 2) / Math.max(Math.abs(directionX), 0.001),
+                (item.labelBounds.height / 2) / Math.max(Math.abs(directionY), 0.001)
+            );
+            var lineStartX = symbolCenterX + directionX * symbolEdge;
+            var lineStartY = symbolCenterY + directionY * symbolEdge;
+            var lineLength = Math.max(0, (1 - symbolEdge - labelEdge) * distance);
+            var markerBounds = item.markerElement.getBoundingClientRect();
+            item.markerElement.style.setProperty(
+                '--named-point-leader-x',
+                ((lineStartX - markerBounds.left) / scale) + 'px'
+            );
+            item.markerElement.style.setProperty(
+                '--named-point-leader-y',
+                ((lineStartY - markerBounds.top) / scale) + 'px'
+            );
+            item.markerElement.style.setProperty(
+                '--named-point-leader-length',
+                (lineLength / scale) + 'px'
+            );
+            item.markerElement.style.setProperty(
+                '--named-point-leader-angle',
+                Math.atan2(directionY, directionX) + 'rad'
+            );
+        } else {
+            item.markerElement.style.setProperty('--named-point-leader-length', '0px');
+        }
+        placedLabels.push(best.rect);
     });
 }
 
@@ -547,6 +740,7 @@ function sync3DRegionLabels() {
                     pointLayer.setLatLng([position.lat, position.lng]);
                     saveRegions();
                     sync3DRegions();
+                    scheduleNamedPointLabelLayout();
                 });
                 label.on('click', function (event) {
                     if (event.originalEvent) event.originalEvent.stopPropagation();
@@ -595,6 +789,7 @@ function sync3DRegionLabels() {
             map3DRegionLabels.delete(labelId);
         }
     });
+    scheduleNamedPointLabelLayout();
 }
 
 function update3DRegionFilter() {
@@ -1029,6 +1224,7 @@ function initialize3DMap() {
         map3D.on('zoom', function () {
             syncMapLabelScale(map3D.getZoom(), map3DContainer);
         });
+        map3D.on('moveend', scheduleNamedPointLabelLayout);
         syncMapLabelScale(map3D.getZoom(), map3DContainer);
         if (pendingBranchFocus && selectedBranchId) {
             var duration = pendingBranchFocusDuration || 6500;
@@ -1088,6 +1284,7 @@ document.addEventListener('visibilitychange', function () {
     } else {
         startGlobeRotation();
     }
+    scheduleNamedPointLabelLayout();
 });
 
 function animateGlobeReturn(duration) {
@@ -1281,6 +1478,7 @@ function setMapMode(mode) {
             } else {
                 startGlobeRotation();
             }
+            scheduleNamedPointLabelLayout();
         });
     } else {
         stopGlobeRotation();
@@ -1296,6 +1494,7 @@ function setMapMode(mode) {
             } else {
                 fitMapToIraq(0);
             }
+            scheduleNamedPointLabelLayout();
         });
     }
     syncWeatherEffects();
@@ -1324,6 +1523,7 @@ function bindPanelCollapse(panelId, toggleId, panelName) {
         toggle.setAttribute('aria-label', label);
         toggle.title = label;
         toggle.textContent = isCollapsed ? '+' : '−';
+        scheduleNamedPointLabelLayout();
     });
 }
 
@@ -3681,6 +3881,7 @@ function updateEditableLabel(layer, newName) {
     } else {
         layer.bindPopup(title);
     }
+    scheduleNamedPointLabelLayout();
 }
 
 function enableNamedPointDragging(marker) {
@@ -3694,6 +3895,7 @@ function enableNamedPointDragging(marker) {
             if (!isMapAdmin) return;
             saveRegions();
             sync3DRegions();
+            scheduleNamedPointLabelLayout();
         });
     }
     if (!marker._namedPointNavigationEnabled) {
@@ -3859,6 +4061,7 @@ map.on(L.Draw.Event.EDITED, function () {
     sync3DRegions();
     updateMapFocusBlurOverlay();
     update3DFocusBlurOverlay();
+    scheduleNamedPointLabelLayout();
 });
 map.on(L.Draw.Event.DELETED, function () {
     buildingCountCache.clear();
@@ -3867,6 +4070,7 @@ map.on(L.Draw.Event.DELETED, function () {
     sync3DRegions();
     updateMapFocusBlurOverlay();
     update3DFocusBlurOverlay();
+    scheduleNamedPointLabelLayout();
 });
 
 map.on('click', function (event) {

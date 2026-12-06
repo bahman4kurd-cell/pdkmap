@@ -1005,6 +1005,7 @@ body, html {
 
 .named-point-content,
 .map3d-named-point {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 3px;
@@ -1021,12 +1022,28 @@ body, html {
 
 .named-point-symbol {
     position: relative;
+    z-index: 2;
     display: grid;
     flex: 0 0 26px;
     place-items: center;
     width: 26px;
     height: 32px;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+}
+
+.named-point-leader {
+    position: absolute;
+    z-index: 0;
+    top: var(--named-point-leader-y, 0px);
+    left: var(--named-point-leader-x, 0px);
+    width: var(--named-point-leader-length, 0px);
+    height: 1.5px;
+    border-radius: 2px;
+    background: var(--named-point-color, #e11d48);
+    opacity: 0.75;
+    pointer-events: none;
+    transform: translateY(-50%) rotate(var(--named-point-leader-angle, 0rad));
+    transform-origin: left center;
 }
 
 .named-point-symbol::after {
@@ -1095,25 +1112,32 @@ body, html {
 }
 
 .named-point-text {
-    display: none;
+    position: relative;
+    z-index: 3;
+    display: inline-block;
     width: max-content;
-    max-width: min(220px, 60vw);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: #111827;
+    max-width: min(250px, 68vw);
+    padding: 4px 8px;
+    border: 1px solid var(--named-point-color, #e11d48);
+    border-radius: 7px;
+    background: rgba(3, 15, 30, 0.97);
+    color: #f0fbff;
     direction: rtl;
     unicode-bidi: plaintext;
-    font-size: calc(9px * var(--map-label-scale, 1));
-    font-weight: 700;
-    line-height: 1.3;
+    font-size: max(12px, calc(13px * var(--map-label-scale, 1)));
+    font-weight: 750;
+    line-height: 1.35;
     writing-mode: horizontal-tb;
     text-orientation: mixed;
     white-space: normal;
     overflow-wrap: break-word;
     word-break: normal;
-    box-shadow: none;
-    text-shadow: 0 1px 2px #fff, 0 0 4px #fff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    text-shadow: none;
+    transform: translate(
+        var(--named-point-label-offset-x, 0px),
+        var(--named-point-label-offset-y, 0px)
+    );
 }
 
 .named-point-content.is-label-selected > .named-point-text,
@@ -1385,8 +1409,7 @@ body, html {
 }
 
 .digital-map-theme .region-label,
-.digital-map-theme .maplibregl-map .maplibregl-marker.map3d-region-label,
-.digital-map-theme .named-point-text {
+.digital-map-theme .maplibregl-map .maplibregl-marker.map3d-region-label {
     border: 0;
     background: transparent;
     color: #e2faff;
