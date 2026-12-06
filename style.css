@@ -408,6 +408,59 @@ body, html {
     font-size: 16px;
 }
 
+.boundary-stats-panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-left: 42px;
+}
+
+.boundary-stats-panel-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.boundary-stats-panel .print-boundary-button {
+    display: grid;
+    flex: 0 0 36px;
+    place-items: center;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 1px solid rgba(75, 225, 255, 0.34);
+    border-radius: 9px;
+    background: linear-gradient(135deg, #087d9a, #075b83 58%, #56317d);
+    color: #effcff;
+    cursor: pointer;
+    box-shadow: 0 0 14px rgba(0, 208, 255, 0.12);
+}
+
+.print-boundary-button svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+
+.boundary-stats-panel .print-boundary-button:hover:not(:disabled) {
+    border-color: rgba(100, 235, 255, 0.75);
+    box-shadow: 0 0 18px rgba(0, 208, 255, 0.3);
+}
+
+.boundary-stats-panel .print-boundary-button:disabled {
+    border-color: rgba(114, 139, 158, 0.25);
+    background: #26394a;
+    color: #91a6b5;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
 .boundary-stats-mode {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -2037,10 +2090,6 @@ body, html {
 }
 
 .style-panel .panel-header {
-    padding-left: 42px;
-}
-
-.boundary-stats-panel > h2 {
     padding-left: 42px;
 }
 

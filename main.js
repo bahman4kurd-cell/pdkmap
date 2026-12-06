@@ -174,6 +174,7 @@ var regionInfoCache = new WeakMap();
 var regionInfoAbortController = null;
 var regionInfoRequestLayer = null;
 var boundaryStatsPanel = document.getElementById('boundaryStatsPanel');
+var printBoundaryButton = document.getElementById('printBoundaryButton');
 var boundaryWeatherSummary = document.getElementById('boundaryWeatherSummary');
 var boundaryWeatherScope = document.getElementById('boundaryWeatherScope');
 var boundaryWeatherIcon = document.getElementById('boundaryWeatherIcon');
@@ -1714,6 +1715,7 @@ function formatBoundaryStat(value, fractionDigits) {
 }
 
 function updateBoundaryStats() {
+    updatePrintBoundaryButton();
     if (buildingStatsAbortController) {
         buildingStatsAbortController.abort();
         buildingStatsAbortController = null;
@@ -2435,6 +2437,253 @@ function getRegionSubtreeIds(rootRegionId) {
         });
     }
     return regionIds;
+}
+
+function getSelectedBoundaryPrintRoot() {
+    var root = selectedRegionLayer;
+    if (!root || root.kind === 'named-point') return null;
+
+    while (root.parentRegionId) {
+        root = findRegionLayerById(root.parentRegionId);
+        if (!root || root.kind === 'named-point') return null;
+    }
+    return root;
+}
+
+function updatePrintBoundaryButton() {
+    printBoundaryButton.disabled = !getSelectedBoundaryPrintRoot();
+}
+
+function escapePrintHtml(value) {
+    var entities = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    };
+    return String(value || '').replace(/[&<>"']/g, function (character) {
+        return entities[character];
+    });
+}
+
+function createBoundaryPrintDocument(root) {
+    if (!root.regionId) throw new Error('ناسنامەی سنووری لیژنەکە نەدۆزرایەوە.');
+
+    var regionIds = getRegionSubtreeIds(root.regionId);
+    var records = drawnItems.getLayers().filter(function (layer) {
+        return layer.kind !== 'named-point' && regionIds.has(layer.regionId);
+    }).sort(function (first, second) {
+        return getRegionDepth(first) - getRegionDepth(second) ||
+            (first.regionName || '').localeCompare(second.regionName || '');
+    }).map(function (layer) {
+        return { layer: layer, feature: layer.toGeoJSON() };
+    });
+    if (!records.length) throw new Error('هیچ سنوورێک بۆ چاپکردن نەدۆزرایەوە.');
+
+    var rootRecord = records.find(function (record) {
+        return record.layer.regionId === root.regionId;
+    });
+    if (!rootRecord) throw new Error('سنووری سەرەکیی لیژنەکە نەدۆزرایەوە.');
+
+    var regionFeatures = records.map(function (record) {
+        var geometry = record.feature.geometry;
+        if (!geometry || (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon')) {
+            throw new Error('شێوەی سنووری «' + record.layer.regionName + '» بۆ چاپکردن پشتگیری ناکرێت.');
+        }
+        var style = record.layer.regionStyle || {};
+        var color = /^#[0-9a-f]{6}$/i.test(style.color || '') ? style.color : '#197c91';
+        var opacity = Number.parseFloat(style.fillOpacity);
+        if (!Number.isFinite(opacity)) opacity = 0.18;
+        opacity = Math.max(0.08, Math.min(0.45, opacity));
+        return {
+            type: 'Feature',
+            geometry: geometry,
+            properties: {
+                name: record.layer.regionName || 'ناوچەی بێ‌ناو',
+                isRoot: record.layer.regionId === root.regionId,
+                color: color,
+                fillOpacity: opacity
+            }
+        };
+    });
+    var rootFeature = rootRecord.feature;
+    var pointFeatures = drawnItems.getLayers().filter(function (layer) {
+        return layer.kind === 'named-point';
+    }).map(function (layer) {
+        var feature = layer.toGeoJSON();
+        if (!feature.geometry || feature.geometry.type !== 'Point' ||
+            !turf.booleanPointInPolygon(feature, rootFeature)) return null;
+        return {
+            type: 'Feature',
+            geometry: feature.geometry,
+            properties: {
+                name: layer.pointName || layer.regionName || 'خاڵی بێ‌ناو',
+                color: normalizeNamedPointColor(layer.pointColor)
+            }
+        };
+    }).filter(Boolean);
+
+    var bounds = turf.bbox(rootFeature);
+    if (!Array.isArray(bounds) || bounds.length !== 4 ||
+        !bounds.every(Number.isFinite) || bounds[0] === bounds[2] || bounds[1] === bounds[3]) {
+        throw new Error('کۆئۆردیناتی سنوورەکان بۆ چاپکردن نەدۆزرایەوە.');
+    }
+
+    var heading = 'سنووری ' + (root.regionName || 'لیژنە');
+    var reportDate = new Date().toLocaleString('ku-IQ');
+    var reportData = JSON.stringify({
+        bounds: bounds,
+        regions: regionFeatures,
+        points: pointFeatures
+    }).replace(/</g, '\\u003c');
+
+    return '<!doctype html><html lang="ku" dir="rtl"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>' + escapePrintHtml(heading) + '</title>' +
+        '<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css">' +
+        '<style id="paperRule">@page{size:297mm 210mm;margin:0}</style><style>' +
+        '*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:"Segoe UI",Tahoma,Arial,sans-serif}' +
+        'body{color:#17212b;background:#e8eef3}.toolbar{position:sticky;top:0;z-index:10;display:flex;' +
+        'align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#102b3b;color:#fff;' +
+        'box-shadow:0 2px 8px #0003}.toolbar label{display:flex;align-items:center;gap:6px;font-size:13px}' +
+        '.toolbar select,.toolbar input,.toolbar button{min-height:36px;border:1px solid #99aab7;' +
+        'border-radius:6px;padding:6px 9px;font:inherit}.toolbar button{border:0;background:#087d9a;' +
+        'color:#fff;font-weight:700;cursor:pointer}.toolbar button:disabled{opacity:.5;cursor:wait}' +
+        '.custom-size{display:none;gap:8px}.custom-size.visible{display:flex}.custom-size input{width:90px}' +
+        '#mapStatus{font-size:12px;color:#c5e8f4}.preview-viewport{overflow:auto;padding:20px}' +
+        '#reportPage{--page-width:297mm;--page-height:210mm;width:var(--page-width);height:var(--page-height);' +
+        'margin:0 auto;padding:7mm;display:flex;flex-direction:column;gap:3mm;background:#fff;' +
+        'box-shadow:0 4px 24px #17212b33;overflow:hidden}.report-header{display:flex;flex:0 0 auto;' +
+        'align-items:flex-start;justify-content:space-between;gap:8mm;border-bottom:.4mm solid #197c91;' +
+        'padding-bottom:2mm}.report-header h1{margin:0 0 1mm;font-size:18pt}.report-header p{margin:0;' +
+        'font-size:9pt;color:#526477}.map-wrap{position:relative;flex:1;min-height:0;border:.25mm solid #94a3b8}' +
+        '#map{position:absolute;inset:0}.map-loading{position:absolute;z-index:2;inset:0;display:grid;' +
+        'place-items:center;padding:8mm;background:#fffE;color:#334155;text-align:center;font-size:13pt}' +
+        '.map-loading.hidden{display:none}.report-footer{flex:0 0 auto;display:flex;justify-content:space-between;' +
+        'gap:8mm;font-size:8pt;color:#334155}' +
+        '.maplibregl-ctrl-attrib{font-size:8px!important}' +
+        '@media print{html,body{width:var(--page-width);height:var(--page-height);background:#fff;' +
+        'overflow:hidden}.toolbar{display:none!important}.preview-viewport{overflow:visible;padding:0}' +
+        '#reportPage{margin:0;box-shadow:none;break-after:avoid-page}.map-loading{display:none!important}}' +
+        '</style><script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script></head>' +
+        '<body><div class="toolbar"><label>قەبارەی کاغەز<select id="paperPreset">' +
+        '<option value="297,210">A4 ـ ئاسۆیی</option><option value="210,297">A4 ـ ستوونی</option>' +
+        '<option value="420,297">A3 ـ ئاسۆیی</option><option value="297,420">A3 ـ ستوونی</option>' +
+        '<option value="594,420">A2 ـ ئاسۆیی</option><option value="841,594">A1 ـ ئاسۆیی</option>' +
+        '<option value="1189,841">A0 ـ ئاسۆیی</option><option value="custom">قەبارەی تایبەت</option>' +
+        '</select></label><div id="customSize" class="custom-size"><label>پانی (ملم)' +
+        '<input id="paperWidth" type="number" min="50" max="2000" value="297"></label>' +
+        '<label>بەرزی (ملم)<input id="paperHeight" type="number" min="50" max="2000" value="210"></label>' +
+        '</div><button id="printReportButton" type="button" disabled>چاپ / پاشەکەوتی PDF</button>' +
+        '<span id="mapStatus" role="status">خەریکی بارکردنی نەخشەی ئۆنلاین...</span></div>' +
+        '<div class="preview-viewport"><main id="reportPage"><header class="report-header"><div><h1>' +
+        escapePrintHtml(heading) + '</h1><p>ناوچەکان: ' + records.length +
+        ' · خاڵە ناوخۆییەکان: ' + pointFeatures.length + '</p></div><p>' +
+        escapePrintHtml(reportDate) + '</p></header><div class="map-wrap"><div id="map"></div>' +
+        '<div id="mapLoading" class="map-loading">خەریکی بارکردنی شەقام، ناوی شوێنەکان و لەیبڵەکان...</div>' +
+        '</div><footer class="report-footer"><span>داتای نەخشە: OpenFreeMap / OpenStreetMap</span>' +
+        '<span>ناوی لیژنە و خاڵە دروستکراوەکان لەسەر نەخشە نیشان دراون.</span></footer></main></div>' +
+        '<script id="reportData" type="application/json">' + reportData + '</script><script>' +
+        '(function(){' +
+        'var data=JSON.parse(document.getElementById("reportData").textContent);' +
+        'var status=document.getElementById("mapStatus");var loading=document.getElementById("mapLoading");' +
+        'var printButton=document.getElementById("printReportButton");var map=null;var mapReady=false;' +
+        'var mapError=false;' +
+        'var preset=document.getElementById("paperPreset");var custom=document.getElementById("customSize");' +
+        'var widthInput=document.getElementById("paperWidth");var heightInput=document.getElementById("paperHeight");' +
+        'function setStatus(message,isError){status.textContent=message;status.style.color=isError?"#ffb4a9":"#c5e8f4";}' +
+        'function applyPaperSize(width,height){' +
+        'if(!Number.isFinite(width)||!Number.isFinite(height)||width<50||height<50||width>2000||height>2000){' +
+        'printButton.disabled=true;setStatus("قەبارەی کاغەز دەبێت لە ٥٠ تا ٢٠٠٠ ملم بێت.",true);return;}' +
+        'document.documentElement.style.setProperty("--page-width",width+"mm");' +
+        'document.documentElement.style.setProperty("--page-height",height+"mm");' +
+        'document.getElementById("paperRule").textContent="@page{size:"+width+"mm "+height+"mm;margin:0}";' +
+        'if(map){var maxCssPixels=Math.max(width,height)*96/25.4;' +
+        'map.setPixelRatio(Math.max(1,Math.min(4,14000/maxCssPixels)));' +
+        'map.resize();map.fitBounds(data.bounds,{padding:48,maxZoom:17,duration:0});' +
+        'mapReady=false;printButton.disabled=true;setStatus("قەبارە نوێ کرا؛ چاوەڕێی تەواوبوونی نەخشە...",false);' +
+        'map.once("idle",function(){mapReady=true;printButton.disabled=false;' +
+        'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);});}' +
+        '}' +
+        'preset.addEventListener("change",function(){var values=preset.value.split(",");' +
+        'var isCustom=preset.value==="custom";custom.classList.toggle("visible",isCustom);' +
+        'if(!isCustom){widthInput.value=values[0];heightInput.value=values[1];}' +
+        'applyPaperSize(Number(widthInput.value),Number(heightInput.value));});' +
+        '[widthInput,heightInput].forEach(function(input){input.addEventListener("input",function(){' +
+        'if(preset.value==="custom")applyPaperSize(Number(widthInput.value),Number(heightInput.value));});});' +
+        'printButton.addEventListener("click",function(){if(mapReady){window.focus();window.print();}});' +
+        'if(!window.maplibregl){setStatus("کتێبخانەی نەخشە بارنەبوو؛ پەیوەندی ئینتەرنێت بپشکنە.",true);' +
+        'loading.textContent="نەخشە بارنەبوو. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.";return;}' +
+        'var maxCssPixels=297*96/25.4;var pixelRatio=Math.max(1,Math.min(4,14000/maxCssPixels));' +
+        'try{map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",' +
+        'bounds:data.bounds,maxZoom:17,padding:48,projection:"mercator",attributionControl:true,' +
+        'preserveDrawingBuffer:true,pixelRatio:pixelRatio,interactive:false});}catch(error){' +
+        'console.error("نەخشەی چاپ ئامادە نەکرا:",error);setStatus("نەخشەی چاپ لەم وێبگەڕەدا پشتگیری ناکرێت.",true);' +
+        'loading.textContent="نەخشەی چاپ دروست نەبوو؛ وێبگەڕەکەت نوێ بکەرەوە و دووبارە هەوڵ بدە.";return;}' +
+        'map.on("error",function(){mapError=true;setStatus("هەڵە لە بارکردنی هەندێک لایەری ئۆنلاین.",true);' +
+        'loading.textContent="هەندێک لایەری نەخشە بارنەبوون؛ ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.";});' +
+        'map.on("load",function(){' +
+        'var styleLayers=map.getStyle().layers;var firstSymbol=styleLayers.find(function(layer){return layer.type==="symbol";});' +
+        'var beforeSymbol=firstSymbol&&firstSymbol.id;' +
+        'map.addSource("print-regions",{type:"geojson",data:{type:"FeatureCollection",features:data.regions}});' +
+        'map.addLayer({id:"print-region-fill",type:"fill",source:"print-regions",' +
+        'paint:{"fill-color":["get","color"],"fill-opacity":["*",["get","fillOpacity"],0.38]}},beforeSymbol);' +
+        'map.addLayer({id:"print-region-lines",type:"line",source:"print-regions",' +
+        'paint:{"line-color":["get","color"],"line-width":2.5,"line-opacity":0.95}},beforeSymbol);' +
+        'map.addLayer({id:"print-root-outline",type:"line",source:"print-regions",' +
+        'filter:["==",["get","isRoot"],true],paint:{"line-color":"#d97706","line-width":4}},beforeSymbol);' +
+        'map.addLayer({id:"print-region-labels",type:"symbol",source:"print-regions",layout:{' +
+        '"text-field":["get","name"],"text-font":["Noto Sans Regular"],"text-size":15,' +
+        '"text-anchor":"center","text-allow-overlap":true,"text-ignore-placement":true},paint:{' +
+        '"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});' +
+        'map.addSource("print-named-points",{type:"geojson",data:{type:"FeatureCollection",features:data.points}});' +
+        'map.addLayer({id:"print-point-symbols",type:"circle",source:"print-named-points",paint:{' +
+        '"circle-radius":5,"circle-color":["get","color"],"circle-stroke-color":"#fff","circle-stroke-width":1.8}});' +
+        'map.addLayer({id:"print-point-labels",type:"symbol",source:"print-named-points",layout:{' +
+        '"text-field":["get","name"],"text-font":["Noto Sans Regular"],"text-size":13,' +
+        '"text-anchor":"top","text-offset":[0,0.8],"text-allow-overlap":true,"text-ignore-placement":true,' +
+        '"text-padding":2},paint:{"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});' +
+        'if(map.getSource("openmaptiles")){map.addLayer({id:"print-school-labels",type:"symbol",' +
+        'source:"openmaptiles","source-layer":"poi",minzoom:11,filter:["all",["==",["get","class"],"school"],' +
+        '["match",["geometry-type"],["Point","MultiPoint"],true,false],["any",["has","name"],' +
+        '["has","name:ku"],["has","name:nonlatin"],["has","name:latin"],["has","name_en"]]],layout:{' +
+        '"text-field":["coalesce",["get","name:ku"],["get","name:nonlatin"],["get","name"],' +
+        '["get","name:latin"],["get","name_en"]],"text-font":["Noto Sans Regular"],"text-size":13,' +
+        '"text-anchor":"top","text-offset":[0,0.6],"text-max-width":12,"text-padding":3},paint:{' +
+        '"text-color":"#17212b","text-halo-color":"#fff","text-halo-width":2.5}});}' +
+        '["highway-name-minor","highway-name-path"].forEach(function(id){if(map.getLayer(id)){' +
+        'map.setLayerZoomRange(id,id==="highway-name-path"?11.5:11,24);}});' +
+        'map.fitBounds(data.bounds,{padding:48,maxZoom:17,duration:0});' +
+        'map.once("idle",function(){mapReady=true;printButton.disabled=false;loading.classList.add("hidden");' +
+        'setStatus(mapError?"هەندێک لە داتای ئۆنلاین بارنەبوو؛ پێش چاپ پێداچوونەوە بکە.":"نەخشە ئامادەیە بۆ چاپ.",mapError);});' +
+        '});' +
+        '})();</script></body></html>';
+}
+
+function printSelectedBoundaryToPdf() {
+    var root = getSelectedBoundaryPrintRoot();
+    if (!root) {
+        updatePrintBoundaryButton();
+        return;
+    }
+
+    var printWindow = window.open('', '_blank');
+    if (!printWindow) {
+        locationResult.textContent = 'پەنجەرەی چاپ کردن بلۆک کرا؛ popup ـەکان چالاک بکە.';
+        return;
+    }
+
+    try {
+        var report = createBoundaryPrintDocument(root);
+        printWindow.document.open();
+        printWindow.document.write(report);
+        printWindow.document.close();
+    } catch (error) {
+        printWindow.close();
+        console.error('نەتوانرا ڕاپۆرتی سنوور بۆ چاپ ئامادە بکرێت:', error);
+        locationResult.textContent = 'نەتوانرا PDF ـی سنووری ئەم لیژنەیە ئامادە بکرێت.';
+    }
 }
 
 function requestDeleteSelectedRegion(deleteSubRegion) {
@@ -3794,6 +4043,8 @@ refreshBuildingStatsButton.addEventListener('click', function () {
     buildingCountCache.clear();
     updateBoundaryStats();
 });
+
+printBoundaryButton.addEventListener('click', printSelectedBoundaryToPdf);
 
 refreshBoundaryWeatherButton.addEventListener('click', updateBoundaryWeather);
 window.setInterval(updateBoundaryWeather, 15 * 60 * 1000);
