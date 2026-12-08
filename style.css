@@ -1056,6 +1056,23 @@ body, html {
     background: transparent;
 }
 
+.named-point-marker[hidden],
+.map3d-named-point[hidden] {
+    display: none !important;
+}
+
+#map .named-point-marker:not(.is-region-visible),
+#map3d .map3d-named-point-marker:not(.is-region-visible),
+#map3d .map3d-region-label:not(.is-region-visible) {
+    display: none !important;
+}
+
+#map.custom-map-data-hidden .named-point-marker,
+#map3d.custom-map-data-hidden .map3d-named-point-marker,
+#map3d.custom-map-data-hidden .map3d-region-label {
+    display: none !important;
+}
+
 .named-point-content,
 .map3d-named-point {
     display: flex;

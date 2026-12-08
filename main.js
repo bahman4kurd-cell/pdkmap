@@ -270,6 +270,8 @@ var isGlobalMapAdmin = false;
 var currentAuthUser = null;
 var selectedBranchId = null;
 var isGlobeOverview = true;
+var isAllRegionsSelected = false;
+var allRegionsFilterValue = '__all_regions__';
 var pendingGlobeReturn = false;
 var availableBranches = [];
 var branchLoadToken = 0;
@@ -621,6 +623,22 @@ function getSelectedRegionLayer(regionName) {
     return matchingLayer;
 }
 
+function shouldShowNamedPoint(feature, selectedRegion) {
+    if (isGlobeOverview) return false;
+    if (isAllRegionsSelected) return true;
+    return Boolean(selectedRegion && turf.booleanPointInPolygon(feature, selectedRegion));
+}
+
+function syncCustomMapDataVisibility() {
+    var hasRegionSelection = Boolean(
+        selectedRegionLayer && selectedRegionLayer.kind !== 'named-point'
+    );
+    var showCustomData = !isGlobeOverview &&
+        (isAllRegionsSelected || hasRegionSelection);
+    map.getContainer().classList.toggle('custom-map-data-hidden', !showCustomData);
+    map3DContainer.classList.toggle('custom-map-data-hidden', !showCustomData);
+}
+
 function isRegionRelatedToSelection(layer, selectedLayer) {
     if (!layer || !selectedLayer) return false;
     if (layer === selectedLayer) return true;
@@ -660,6 +678,42 @@ function findRegionForNamedPoint(pointLayer) {
     });
 
     return matchingRegion;
+}
+
+function syncNamedPointLabelVisibility() {
+    syncCustomMapDataVisibility();
+    var selectedRegion = selectedRegionLayer &&
+        selectedRegionLayer.kind !== 'named-point' ?
+        selectedRegionLayer.toGeoJSON() : null;
+
+    drawnItems.eachLayer(function (layer) {
+        if (layer.kind !== 'named-point') return;
+
+        var isVisible = shouldShowNamedPoint(layer.toGeoJSON(), selectedRegion);
+        var leafletElement = layer.getElement();
+        var leafletContent = leafletElement &&
+            leafletElement.querySelector('.named-point-content');
+        if (leafletElement) {
+            leafletElement.hidden = !isVisible;
+            leafletElement.classList.toggle('is-region-visible', isVisible);
+        }
+        if (leafletContent) {
+            leafletContent.classList.toggle('is-region-visible', isVisible);
+        }
+
+        var map3DMarker = map3DRegionLabels.get(String(layer._leaflet_id));
+        var map3DElement = map3DMarker && map3DMarker.getElement();
+        if (map3DElement) map3DElement.hidden = !isVisible;
+        var map3DMarkerElement = map3DElement && map3DElement.parentElement;
+        if (map3DMarkerElement) {
+            map3DMarkerElement.classList.toggle('is-region-visible', isVisible);
+        }
+        var map3DContent = map3DElement &&
+            map3DElement.querySelector('.map3d-named-point');
+        if (map3DContent) {
+            map3DContent.classList.toggle('is-region-visible', isVisible);
+        }
+    });
 }
 
 function focusRegionFromNamedPoint(pointLayer, mode) {
@@ -703,9 +757,13 @@ function sync3DRegions() {
 function sync3DRegionLabels() {
     if (!map3D) return;
 
+    syncCustomMapDataVisibility();
     var features = getRegionFeatureCollection().features;
     var activeLabelIds = new Set();
     var selectedRegion = getSelectedRegionLayer(regionFilter.value);
+    var selectedPointRegion = selectedRegionLayer &&
+        selectedRegionLayer.kind !== 'named-point' ?
+        selectedRegionLayer.toGeoJSON() : null;
 
     features.forEach(function (feature) {
         var properties = feature.properties;
@@ -715,6 +773,13 @@ function sync3DRegionLabels() {
         activeLabelIds.add(labelId);
         var label = map3DRegionLabels.get(labelId);
         var isNamedPoint = properties.kind === 'named-point';
+        if (isNamedPoint && !shouldShowNamedPoint(feature, selectedPointRegion)) {
+            if (label) {
+                label.remove();
+                map3DRegionLabels.delete(labelId);
+            }
+            return;
+        }
         var coordinates = isNamedPoint ? feature.geometry.coordinates :
             turf.pointOnFeature(feature).geometry.coordinates;
         if (!label) {
@@ -777,9 +842,20 @@ function sync3DRegionLabels() {
         var isSelectedLabel = Boolean(selectedLabelLayer &&
             String(selectedLabelLayer._leaflet_id) === labelId);
         label.getElement().hidden = !isNamedPoint &&
-            (isGlobeOverview || !isSelectedLabel);
+            (isGlobeOverview || (!isAllRegionsSelected && !isSelectedLabel));
+        label.getElement().classList.toggle(
+            'is-region-visible',
+            !isNamedPoint && !isGlobeOverview &&
+                (isAllRegionsSelected || isSelectedLabel)
+        );
         label.getElement().classList.toggle('is-label-selected',
             isNamedPoint && isSelectedLabel);
+        if (label.getElement().parentElement) {
+            label.getElement().parentElement.classList.toggle(
+                'map3d-named-point-marker',
+                isNamedPoint
+            );
+        }
         var isForeground = Boolean(!isNamedPoint && selectedRegion &&
             isRegionRelatedToSelection(regionLayer, selectedRegion));
         label.getElement().classList.toggle('region-focus-background',
@@ -793,6 +869,7 @@ function sync3DRegionLabels() {
             map3DRegionLabels.delete(labelId);
         }
     });
+    syncNamedPointLabelVisibility();
     scheduleNamedPointLabelLayout();
 }
 
@@ -1367,6 +1444,7 @@ function animateGlobeReturn(duration) {
 function returnToGlobe() {
     cancelGlobeReturnTransition();
     isGlobeOverview = true;
+    isAllRegionsSelected = false;
     pendingBranchFocus = false;
     pendingBranchFocusDuration = null;
     pendingGlobeReturn = true;
@@ -1559,7 +1637,7 @@ function addBranchRegionName(regionName) {
 
 function resetRegionFilterOptions() {
     Array.from(regionFilter.options).forEach(function (option, index) {
-        if (index > 0) option.remove();
+        if (index > 1) option.remove();
     });
     regionFilter.value = '';
 }
@@ -2856,6 +2934,7 @@ function setSelectedLabelLayer(layer) {
     if (isNamedPoint) {
         namedPointColorInput.value = normalizeNamedPointColor(layer.pointColor);
     }
+    syncNamedPointLabelVisibility();
     sync3DRegionLabels();
     updatePrintBoundaryButton();
 }
@@ -2873,6 +2952,7 @@ function enableRegionSelection(layer) {
 
 function selectRegion(layer) {
     selectedRegionLayer = layer;
+    isAllRegionsSelected = false;
     if (layer) {
         cancelGlobeReturnTransition();
         isGlobeOverview = false;
@@ -2909,6 +2989,24 @@ function selectRegion(layer) {
 }
 
 regionFilter.addEventListener('change', function () {
+    if (regionFilter.value === allRegionsFilterValue) {
+        selectRegion(null);
+        isAllRegionsSelected = true;
+        isGlobeOverview = false;
+        pendingGlobeReturn = false;
+        stopGlobeRotation();
+        showSelectedRegion('');
+        syncNamedPointLabelVisibility();
+        update3DRegionFilter();
+        focusMapToBranch(1000);
+        return;
+    }
+    if (!regionFilter.value) {
+        returnToGlobe();
+        return;
+    }
+
+    isAllRegionsSelected = false;
     var matchingLayer = null;
     drawnItems.eachLayer(function (layer) {
         if (!matchingLayer && regionFilter.value &&
@@ -2931,6 +3029,7 @@ regionFilter.addEventListener('change', function () {
 function loadFeatureCollection(savedRegions) {
     drawnItems.clearLayers();
     selectedRegionLayer = null;
+    isAllRegionsSelected = false;
     setSelectedLabelLayer(null);
     resetRegionFilterOptions();
     branchRegionNames = [];
